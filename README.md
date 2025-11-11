@@ -67,7 +67,14 @@ docker build -t ai-travel-auth:latest .
 cd ai-travel-auth
 docker run --env-file .env.local -p 3000:3000 ai-travel-auth:latest
 
-# 阿里云仓库直接拉取
+```
+
+
+### 阿里云仓库直接拉取
+
+当前版本1.0.0
+
+```
 docker pull crpi-129w3d04a2nw2n5n.cn-hangzhou.personal.cr.aliyuncs.com/llm_raccoon/docker-ce:latest
 docker run --env-file .env.local -p 3000:3000 crpi-129w3d04a2nw2n5n.cn-hangzhou.personal.cr.aliyuncs.com/llm_raccoon/docker-ce:latest
 ```
