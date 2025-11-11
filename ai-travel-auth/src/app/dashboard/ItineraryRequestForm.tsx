@@ -1,15 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-
-export interface ItineraryRequestPayload {
-  destination: string;
-  departureDate: string;
-  returnDate: string;
-  budget: number | '';
-  travelers: number | '';
-  preferences: string;
-}
+import type { ItineraryRequestPayload } from '@/types/itinerary';
+import type { CreateItineraryRequestResponse } from '@/types/itinerary';
+import { authenticatedFetch } from '@/lib/apiClient';
 
 interface FormErrors {
   destination?: string;
@@ -42,11 +36,16 @@ const getInitialFormState = (): ItineraryRequestPayload => {
   };
 };
 
-export default function ItineraryRequestForm() {
+interface ItineraryRequestFormProps {
+  onSuccess?: () => void; // 成功提交后的回调，用于刷新列表
+}
+
+export default function ItineraryRequestForm({ onSuccess }: ItineraryRequestFormProps) {
   const [formData, setFormData] = useState<ItineraryRequestPayload>(() => getInitialFormState());
 
   const [errors, setErrors] = useState<FormErrors>({});
-  const [submittedData, setSubmittedData] = useState<ItineraryRequestPayload | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -87,10 +86,58 @@ export default function ItineraryRequestForm() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (validate()) {
-      setSubmittedData({ ...formData });
+    if (!validate()) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitMessage(null);
+
+    try {
+      const response = await authenticatedFetch('/api/itinerary-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          destination: formData.destination,
+          departureDate: formData.departureDate,
+          returnDate: formData.returnDate,
+          budget: typeof formData.budget === 'number' ? formData.budget : parseFloat(String(formData.budget)),
+          travelers: typeof formData.travelers === 'number' ? formData.travelers : parseInt(String(formData.travelers), 10),
+          preferences: formData.preferences || undefined,
+        }),
+      });
+
+      const result: CreateItineraryRequestResponse = await response.json();
+
+      if (!response.ok || result.error) {
+        setSubmitMessage({
+          type: 'error',
+          text: result.error || '提交失败，请稍后重试',
+        });
+        return;
+      }
+
+      // 成功提交
+      setSubmitMessage({
+        type: 'success',
+        text: '行程需求已成功保存！',
+      });
+
+      // 重置表单
+      setFormData(getInitialFormState());
+
+      // 触发父组件的刷新回调
+      if (onSuccess) {
+        onSuccess();
+      }
+    } catch (error: any) {
+      setSubmitMessage({
+        type: 'error',
+        text: error?.message || '网络错误，请稍后重试',
+      });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -234,18 +281,23 @@ export default function ItineraryRequestForm() {
 
         <button
           type="submit"
+          disabled={isSubmitting}
           className="w-full md:w-auto px-6 py-2 bg-black text-white rounded-md hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          提交需求
+          {isSubmitting ? '提交中...' : '提交需求'}
         </button>
       </form>
 
-      {submittedData && (
-        <div className="mt-8 p-4 bg-gray-50 rounded-md border border-gray-200">
-          <h3 className="text-lg font-semibold mb-3">提交的数据预览（JSON）</h3>
-          <pre className="text-sm overflow-auto bg-white p-4 rounded border border-gray-300">
-            {JSON.stringify(submittedData, null, 2)}
-          </pre>
+      {/* 提交消息提示 */}
+      {submitMessage && (
+        <div
+          className={`mt-4 p-3 rounded-md ${
+            submitMessage.type === 'success'
+              ? 'bg-green-50 border border-green-200 text-green-800'
+              : 'bg-red-50 border border-red-200 text-red-800'
+          }`}
+        >
+          <p className="text-sm">{submitMessage.text}</p>
         </div>
       )}
     </div>
