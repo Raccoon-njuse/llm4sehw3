@@ -1,19 +1,21 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import type { ItineraryRequest, GetItineraryRequestsResponse } from '@/types/itinerary';
+import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import type { ItineraryRequest, GetItineraryRequestsResponse, ItineraryStatus } from '@/types/itinerary';
 import { authenticatedFetch } from '@/lib/apiClient';
 
 export default function ItineraryRequestList() {
+  const router = useRouter();
   const [requests, setRequests] = useState<ItineraryRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const loadRequests = async () => {
-    setLoading(true);
     setError(null);
     try {
-      const response = await authenticatedFetch('/api/itinerary-requests?limit=10');
+      const response = await authenticatedFetch('/api/itinerary-requests');
       const result: GetItineraryRequestsResponse = await response.json();
 
       if (!response.ok || result.error) {
@@ -29,9 +31,66 @@ export default function ItineraryRequestList() {
     }
   };
 
+  // 获取状态标签的样式和文本
+  const getStatusBadge = (status: ItineraryStatus | null) => {
+    switch (status) {
+      case 'generating':
+        return {
+          text: '生成中',
+          className: 'bg-yellow-100 text-yellow-800 border-yellow-300',
+        };
+      case 'completed':
+        return {
+          text: '已完成',
+          className: 'bg-green-100 text-green-800 border-green-300',
+        };
+      case 'failed':
+        return {
+          text: '生成失败',
+          className: 'bg-red-100 text-red-800 border-red-300',
+        };
+      case 'pending':
+      default:
+        return {
+          text: '待生成',
+          className: 'bg-gray-100 text-gray-800 border-gray-300',
+        };
+    }
+  };
+
+  // 检查是否有正在生成中的记录
+  const hasGeneratingRequests = () => {
+    return requests.some((req) => req.itinerary_status === 'generating');
+  };
+
+  // 初始加载
   useEffect(() => {
     loadRequests();
   }, []);
+
+  // 当请求列表变化时，检查是否需要轮询
+  useEffect(() => {
+    // 清理之前的轮询
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+
+    // 如果有正在生成的记录，开始轮询
+    if (hasGeneratingRequests()) {
+      pollingIntervalRef.current = setInterval(() => {
+        loadRequests();
+      }, 3000); // 每3秒轮询一次
+    }
+
+    // 清理函数
+    return () => {
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
+    };
+  }, [requests]);
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -97,47 +156,58 @@ export default function ItineraryRequestList() {
       </div>
 
       <div className="space-y-4">
-        {requests.map((request) => (
-          <div
-            key={request.id}
-            className="p-4 bg-white border border-gray-200 rounded-md hover:shadow-md transition-shadow"
-          >
-            <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2">
-              <div className="flex-1">
-                <h3 className="text-lg font-medium text-gray-900 mb-2">
-                  {request.destination}
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-600">
-                  <div>
-                    <span className="font-medium">出发日期：</span>
-                    {formatDate(request.departure_date)}
+        {requests.map((request) => {
+          const statusBadge = getStatusBadge(request.itinerary_status);
+          return (
+            <div
+              key={request.id}
+              onClick={() => router.push(`/dashboard/itinerary-requests/${request.id}`)}
+              className="p-4 bg-white border border-gray-200 rounded-md hover:shadow-md transition-shadow cursor-pointer"
+            >
+              <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-2">
+                    <h3 className="text-lg font-medium text-gray-900">
+                      {request.destination}
+                    </h3>
+                    <span
+                      className={`px-2 py-1 text-xs font-medium rounded border ${statusBadge.className}`}
+                    >
+                      {statusBadge.text}
+                    </span>
                   </div>
-                  <div>
-                    <span className="font-medium">返回日期：</span>
-                    {formatDate(request.return_date)}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-600">
+                    <div>
+                      <span className="font-medium">出发日期：</span>
+                      {formatDate(request.departure_date)}
+                    </div>
+                    <div>
+                      <span className="font-medium">返回日期：</span>
+                      {formatDate(request.return_date)}
+                    </div>
+                    <div>
+                      <span className="font-medium">预算：</span>
+                      ¥{request.budget.toLocaleString()}
+                    </div>
+                    <div>
+                      <span className="font-medium">同行人数：</span>
+                      {request.travelers} 人
+                    </div>
                   </div>
-                  <div>
-                    <span className="font-medium">预算：</span>
-                    ¥{request.budget.toLocaleString()}
-                  </div>
-                  <div>
-                    <span className="font-medium">同行人数：</span>
-                    {request.travelers} 人
-                  </div>
+                  {request.notes && (
+                    <div className="mt-2 text-sm text-gray-600">
+                      <span className="font-medium">偏好：</span>
+                      <p className="mt-1 text-gray-500">{request.notes}</p>
+                    </div>
+                  )}
                 </div>
-                {request.notes && (
-                  <div className="mt-2 text-sm text-gray-600">
-                    <span className="font-medium">偏好：</span>
-                    <p className="mt-1 text-gray-500">{request.notes}</p>
-                  </div>
-                )}
-              </div>
-              <div className="text-xs text-gray-400 mt-2 md:mt-0">
-                {formatDateTime(request.created_at)}
+                <div className="text-xs text-gray-400 mt-2 md:mt-0">
+                  {formatDateTime(request.created_at)}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

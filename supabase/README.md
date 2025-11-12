@@ -7,7 +7,7 @@
 1. 登录 [Supabase Dashboard](https://app.supabase.com)
 2. 选择你的项目
 3. 进入 **SQL Editor**
-4. 复制 `migrations/001_create_itinerary_requests.sql` 的内容
+4. 复制迁移文件的内容（如 `migrations/001_create_itinerary_requests.sql` 或 `migrations/002_add_itinerary_fields.sql`）
 5. 粘贴到 SQL Editor 并执行
 
 ### 方式二：通过 Supabase CLI
@@ -31,6 +31,7 @@ supabase db push
 
 ```bash
 psql -h your-db-host -U postgres -d postgres -f supabase/migrations/001_create_itinerary_requests.sql
+psql -h your-db-host -U postgres -d postgres -f supabase/migrations/002_add_itinerary_fields.sql
 ```
 
 ## 迁移脚本说明
@@ -62,6 +63,28 @@ psql -h your-db-host -U postgres -d postgres -f supabase/migrations/001_create_i
 - **触发器**：
   - 自动更新 `updated_at` 字段
 
+### 002_add_itinerary_fields.sql
+
+为 `itinerary_requests` 表添加 AI 行程生成相关字段：
+
+- **新增字段**：
+  - `itinerary_status`: 行程生成状态（TEXT，默认 'pending'）
+    - `pending`: 待生成（初始状态）
+    - `generating`: 生成中（AI正在处理）
+    - `completed`: 已完成（成功生成）
+    - `failed`: 生成失败
+  - `itinerary_content`: AI生成的行程内容（JSONB格式，结构化数据）
+  - `itinerary_raw_content`: AI返回的原始文本内容（TEXT，备用）
+  - `itinerary_error_message`: 如果生成失败，存储错误信息（TEXT）
+  - `itinerary_completed_at`: 生成完成时间（TIMESTAMPTZ）
+
+- **索引**：
+  - `itinerary_status` 索引：优化按状态查询
+
+- **注意**：
+  - 所有新增字段都允许为 NULL，因为旧数据可能没有这些字段
+  - RLS 策略会自动继承，无需额外配置
+
 ## 验证迁移
 
 执行迁移后，可以通过以下 SQL 验证：
@@ -83,6 +106,19 @@ AND tablename = 'itinerary_requests';
 SELECT schemaname, tablename, policyname, cmd, qual 
 FROM pg_policies 
 WHERE tablename = 'itinerary_requests';
+
+-- 检查新增字段（002迁移后）
+SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_schema = 'public'
+AND table_name = 'itinerary_requests'
+AND column_name LIKE 'itinerary_%';
+
+-- 检查索引
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+AND tablename = 'itinerary_requests';
 ```
 
 ## 回滚（如果需要）

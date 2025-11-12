@@ -54,3 +54,48 @@ export async function getCurrentUser(request?: NextRequest) {
 	}
 }
 
+// 创建使用 Service Role 的 Supabase 客户端（用于后台任务，绕过 RLS）
+// 注意：仅在服务器端使用，不要暴露给客户端
+export function createServiceRoleSupabaseClient() {
+	const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+	const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+	if (!supabaseUrl || !serviceRoleKey) {
+		return null; // 返回 null 而不是抛出错误，允许降级使用 access token
+	}
+
+	// 使用 service role key 创建客户端，这会绕过 RLS
+	const supabase = createClient(supabaseUrl, serviceRoleKey, {
+		auth: {
+			autoRefreshToken: false,
+			persistSession: false,
+		},
+	});
+
+	return supabase;
+}
+
+// 使用 access token 创建 Supabase 客户端（用于后台任务，需要用户权限）
+export function createSupabaseClientWithToken(accessToken: string) {
+	const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+	const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+	if (!supabaseUrl || !supabaseAnonKey) {
+		throw new Error('Missing Supabase environment variables');
+	}
+
+	const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+		global: {
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+			},
+		},
+		auth: {
+			autoRefreshToken: false,
+			persistSession: false,
+		},
+	});
+
+	return supabase;
+}
+

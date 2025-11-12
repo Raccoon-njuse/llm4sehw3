@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient, getCurrentUser } from '@/lib/supabaseServer';
+import { generateItineraryAsync } from '@/lib/ai/generateItinerary';
 import type {
 	CreateItineraryRequestRequest,
 	CreateItineraryRequestResponse,
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
 			);
 		}
 
-		// 插入数据库
+		// 插入数据库（设置初始状态为generating）
 		const supabase = await createServerSupabaseClient(request);
 		const { data, error } = await supabase
 			.from('itinerary_requests')
@@ -66,24 +67,41 @@ export async function POST(request: NextRequest) {
 				budget: body.budget,
 				travelers: body.travelers,
 				notes: body.preferences?.trim() || null,
+				itinerary_status: 'generating', // 立即设为生成中
 			})
 			.select()
 			.single();
 
 		if (error) {
-			console.error('Supabase insert error:', error);
 			return NextResponse.json<CreateItineraryRequestResponse>(
 				{ data: null, error: `保存失败：${error.message}` },
 				{ status: 500 }
 			);
 		}
 
+		// 从 Supabase 客户端获取 access token（用于后台任务）
+		// 优先从请求头获取，否则从 session 获取
+		let accessToken: string | undefined;
+		const authHeader = request.headers.get('authorization');
+		if (authHeader?.startsWith('Bearer ')) {
+			accessToken = authHeader.substring(7);
+		} else {
+			// 从 session 中获取 access token
+			const { data: { session } } = await supabase.auth.getSession();
+			accessToken = session?.access_token;
+		}
+
+		// 异步调用AI生成行程（不等待完成）
+		generateItineraryAsync(data.id, body, accessToken).catch(() => {
+			// 错误已在generateItineraryAsync中处理
+		});
+
+		// 立即返回（不等待AI完成）
 		return NextResponse.json<CreateItineraryRequestResponse>(
 			{ data: data as ItineraryRequest, error: null },
 			{ status: 201 }
 		);
 	} catch (error: any) {
-		console.error('POST /api/itinerary-requests error:', error);
 		return NextResponse.json<CreateItineraryRequestResponse>(
 			{ data: null, error: error?.message || '服务器错误' },
 			{ status: 500 }
@@ -103,21 +121,29 @@ export async function GET(request: NextRequest) {
 			);
 		}
 
-		// 获取查询参数
-		const searchParams = request.nextUrl.searchParams;
-		const limit = parseInt(searchParams.get('limit') || '10', 10);
-
-		// 查询数据库
+		// 查询数据库（移除limit限制，不返回大字段）
 		const supabase = await createServerSupabaseClient(request);
-		const { data, error } = await supabase
+		let query = supabase
 			.from('itinerary_requests')
-			.select('*')
+			.select(
+				'id, user_id, destination, departure_date, return_date, budget, travelers, notes, created_at, updated_at, itinerary_status, itinerary_error_message, itinerary_completed_at'
+			)
 			.eq('user_id', user.id)
-			.order('created_at', { ascending: false })
-			.limit(limit);
+			.order('created_at', { ascending: false });
+
+		// 如果传了limit参数，则应用（向后兼容）
+		const searchParams = request.nextUrl.searchParams;
+		const limitParam = searchParams.get('limit');
+		if (limitParam) {
+			const limit = parseInt(limitParam, 10);
+			if (!isNaN(limit) && limit > 0) {
+				query = query.limit(limit);
+			}
+		}
+
+		const { data, error } = await query;
 
 		if (error) {
-			console.error('Supabase select error:', error);
 			return NextResponse.json<GetItineraryRequestsResponse>(
 				{ data: [], error: `查询失败：${error.message}` },
 				{ status: 500 }
@@ -129,7 +155,6 @@ export async function GET(request: NextRequest) {
 			{ status: 200 }
 		);
 	} catch (error: any) {
-		console.error('GET /api/itinerary-requests error:', error);
 		return NextResponse.json<GetItineraryRequestsResponse>(
 			{ data: [], error: error?.message || '服务器错误' },
 			{ status: 500 }
