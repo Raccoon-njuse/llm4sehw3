@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+
 import type { ItineraryContent, ActivityType } from '@/types/itinerary';
 
 // 活动类型的中文名称和图标
@@ -17,11 +19,141 @@ interface ItineraryContentProps {
 	content: ItineraryContent;
 }
 
+type GeoResult =
+	| { status: 'idle' }
+	| { status: 'loading' }
+	| {
+			status: 'success';
+			location: string;
+			mapUrl: string;
+			rawResponse: unknown;
+	  }
+	| {
+			status: 'error';
+			message: string;
+			rawResponse?: unknown;
+	  };
+
 export default function ItineraryContent({ content }: ItineraryContentProps) {
 	const formatCurrency = (amount: number, unit?: string) => {
 		const currencySymbol = unit === 'JPY' ? '¥' : unit === 'USD' ? '$' : '¥';
 		return `${currencySymbol}${amount.toLocaleString()}`;
 	};
+
+	const amapKey = process.env.NEXT_PUBLIC_AMAP_KEY;
+	const [geoResults, setGeoResults] = useState<Record<number, GeoResult>>({});
+
+	useEffect(() => {
+		if (!amapKey) {
+			return;
+		}
+
+		let cancelled = false;
+		const daysWithAddress = content.days.filter((day) => day.accommodation?.address?.trim());
+
+		if (daysWithAddress.length === 0) {
+			return;
+		}
+
+		setGeoResults((prev) => {
+			const next = { ...prev };
+			daysWithAddress.forEach((day) => {
+				const existing = next[day.day];
+				if (!existing || existing.status === 'error') {
+					next[day.day] = { status: 'loading' };
+				}
+			});
+			return next;
+		});
+
+		const fetchGeocode = async (day: (typeof daysWithAddress)[number]) => {
+			const address = day.accommodation?.address?.trim();
+			if (!address) {
+				setGeoResults((prev) => ({
+					...prev,
+					[day.day]: {
+						status: 'error',
+						message: '缺少住宿地址，无法调用地理编码 API。',
+					},
+				}));
+				return;
+			}
+
+			try {
+				const params = new URLSearchParams({
+					key: amapKey,
+					output: 'json',
+					address,
+				});
+
+				const response = await fetch(`https://restapi.amap.com/v3/geocode/geo?${params.toString()}`);
+				const data = await response.json();
+
+				if (cancelled) {
+					return;
+				}
+
+				if (response.ok && data.status === '1') {
+					const firstGeocode = Array.isArray(data.geocodes) ? data.geocodes[0] : undefined;
+					const location = firstGeocode?.location;
+
+					if (location) {
+						const encodedLocation = encodeURIComponent(location);
+						const mapUrl = `https://restapi.amap.com/v3/staticmap?location=${encodedLocation}&zoom=16&size=750*300&markers=mid,,H:${encodedLocation}&key=${amapKey}`;
+
+						setGeoResults((prev) => ({
+							...prev,
+							[day.day]: {
+								status: 'success',
+								location,
+								mapUrl,
+								rawResponse: data,
+							},
+						}));
+					} else {
+						setGeoResults((prev) => ({
+							...prev,
+							[day.day]: {
+								status: 'error',
+								message: '地理编码结果缺少坐标信息。',
+								rawResponse: data,
+							},
+						}));
+					}
+				} else {
+					setGeoResults((prev) => ({
+						...prev,
+						[day.day]: {
+							status: 'error',
+							message: data.info || '地理编码返回错误',
+							rawResponse: data,
+						},
+					}));
+				}
+			} catch (error) {
+				if (cancelled) {
+					return;
+				}
+
+				setGeoResults((prev) => ({
+					...prev,
+					[day.day]: {
+						status: 'error',
+						message: error instanceof Error ? error.message : '请求异常',
+						rawResponse: error instanceof Error ? { message: error.message, stack: error.stack } : error,
+					},
+				}));
+			}
+		};
+
+		daysWithAddress.forEach((day) => {
+			void fetchGeocode(day);
+		});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [amapKey, content.days]);
 
 	return (
 		<div className="space-y-6">
@@ -37,6 +169,10 @@ export default function ItineraryContent({ content }: ItineraryContentProps) {
 			<div className="space-y-4">
 				{content.days.map((day) => {
 					const typeConfig = activityTypeConfig;
+					const accommodationLocation = day.accommodation?.location?.trim();
+					const accommodationAddress = day.accommodation?.address?.trim();
+					const shouldShowLocationBlock = Boolean(accommodationAddress);
+
 					return (
 						<div
 							key={day.day}
@@ -177,6 +313,43 @@ export default function ItineraryContent({ content }: ItineraryContentProps) {
 											</div>
 										</div>
 									</div>
+								</div>
+							)}
+
+							{shouldShowLocationBlock && (
+								<div className="mt-4 pt-4 border-t border-dashed border-gray-200">
+									{!amapKey && (
+										<div className="text-xs text-red-500 mt-2">
+											未检测到 `NEXT_PUBLIC_AMAP_KEY`，请先配置高德 Web 服务 Key。
+										</div>
+									)}
+									{(() => {
+										const geoInfo = geoResults[day.day];
+
+										if (!geoInfo || geoInfo.status === 'idle') {
+											return null;
+										}
+
+										if (geoInfo.status === 'loading') {
+											return <div className="mt-2 text-xs text-gray-400">正在获取地理编码...</div>;
+										}
+
+										if (geoInfo.status === 'error') {
+											return (
+												<div className="mt-2 text-xs text-red-500">
+													地理编码失败：{geoInfo.message}
+												</div>
+											);
+										}
+
+										return (
+											<img
+												src={geoInfo.mapUrl}
+												alt={`Map preview for ${geoInfo.location}`}
+												className="mt-2 w-full max-w-xl rounded border border-gray-200"
+											/>
+										);
+									})()}
 								</div>
 							)}
 
