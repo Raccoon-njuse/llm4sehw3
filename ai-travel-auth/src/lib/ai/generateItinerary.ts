@@ -19,26 +19,10 @@ function getOpenAIClient() {
 	});
 }
 
-// 构建提示词
-function buildPrompt(requestData: CreateItineraryRequestRequest): string {
-	const { destination, departureDate, returnDate, budget, travelers, preferences } =
-		requestData;
+const SYSTEM_PROMPT = `你是一位专业的旅行规划师，擅长根据用户的自然语言描述或结构化需求生成详细、实用的旅行行程。无论输入方式如何，都请严格遵守以下要求：
 
-	return `你是一位专业的旅行规划师。请根据以下用户需求，生成详细的旅行行程：
-
-目的地：${destination}
-出发日期：${departureDate}
-返回日期：${returnDate}
-预算：${budget}元
-同行人数：${travelers}人
-旅行偏好：${preferences || '无特殊偏好'}
-
-请生成包含以下内容的详细行程：
-1. 每天的详细安排（交通、景点、餐厅、住宿等）
-2. 每个活动的具体时间、地点、费用
-3. 总预算分析和建议
-
-请严格按照以下JSON格式返回，不要添加任何其他文字说明：
+1. 产出必须是合法 JSON，且不要使用 Markdown 代码块包裹。
+2. JSON 结构模板如下（不要遗漏关键字段，可选字段在缺失信息时可以省略）：
 {
   "summary": "行程总览（1-2句话，简要描述整个行程的亮点）",
   "days": [
@@ -89,15 +73,28 @@ function buildPrompt(requestData: CreateItineraryRequestRequest): string {
   "tips": ["提示1", "提示2"],
   "currency": "货币代码（可选）"
 }
+3. 费用数值使用整数，货币默认 CNY（如有特别说明可覆盖）。
+4. 时间格式统一为 24 小时制 "HH:mm"，日期为 "YYYY-MM-DD"。
+5. 活动排布要合理，避免时间冲突。
+6. 若用户未提供全部信息，你可以在合理范围内补全，并在行程中给出假设说明。`;
 
-重要要求：
-1. 必须返回有效的JSON格式，不要包含markdown代码块标记
-2. 所有费用数字使用整数，单位为元（CNY）
-3. 时间格式必须为 "HH:mm"（24小时制）
-4. 日期格式必须为 "YYYY-MM-DD"
-5. 活动类型必须从指定类型中选择
-6. 确保总费用不超过预算
-7. 每天的活动要合理安排时间，避免时间冲突`;
+function buildUserMessage(requestData: CreateItineraryRequestRequest): string {
+	if (requestData.inputMode === 'voice') {
+		return requestData.voicePrompt;
+	}
+
+	const { destination, departureDate, returnDate, budget, travelers, preferences } =
+		requestData;
+
+	return `请根据以下结构化需求生成行程：
+目的地：${destination}
+出发日期：${departureDate}
+返回日期：${returnDate}
+预算：${budget}元
+同行人数：${travelers}人
+旅行偏好或补充：${preferences || '无'}
+
+如果发现信息不足，可以结合常识做出合理假设。`;
 }
 
 // 解析AI返回的JSON内容
@@ -161,18 +158,18 @@ export async function generateItineraryAsync(
 
 		// 调用LLM API
 		const openai = getOpenAIClient();
-		const prompt = buildPrompt(requestData);
+		const userMessage = buildUserMessage(requestData);
 
 		const completion = await openai.chat.completions.create({
 			model: 'qwen-flash',
 			messages: [
 				{
 					role: 'system',
-					content: '你是一位专业的旅行规划师，擅长根据用户需求生成详细、实用的旅行行程。请严格按照JSON格式返回结果。',
+					content: SYSTEM_PROMPT,
 				},
 				{
 					role: 'user',
-					content: prompt,
+					content: userMessage,
 				},
 			],
 		});

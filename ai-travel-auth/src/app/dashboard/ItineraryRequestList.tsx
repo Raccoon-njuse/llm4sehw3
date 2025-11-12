@@ -92,7 +92,8 @@ export default function ItineraryRequestList() {
     };
   }, [requests]);
 
-  const formatDate = (dateString: string) => {
+  const formatDate = (dateString: string | null) => {
+    if (!dateString) return '—';
     const date = new Date(dateString);
     return date.toLocaleDateString('zh-CN', {
       year: 'numeric',
@@ -158,6 +159,7 @@ export default function ItineraryRequestList() {
       <div className="space-y-4">
         {requests.map((request) => {
           const statusBadge = getStatusBadge(request.itinerary_status);
+          const isVoice = request.input_mode === 'voice';
           return (
             <div
               key={request.id}
@@ -167,38 +169,56 @@ export default function ItineraryRequestList() {
               <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-2">
-                    <h3 className="text-lg font-medium text-gray-900">
-                      {request.destination}
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-lg font-medium text-gray-900">
+                        {request.destination || (isVoice ? '语音输入行程' : '未设置目的地')}
+                      </h3>
+                      {isVoice && (
+                        <span className="px-2 py-0.5 text-xs bg-blue-100 text-blue-700 rounded border border-blue-200">
+                          语音
+                        </span>
+                      )}
+                    </div>
                     <span
                       className={`px-2 py-1 text-xs font-medium rounded border ${statusBadge.className}`}
                     >
                       {statusBadge.text}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-600">
-                    <div>
-                      <span className="font-medium">出发日期：</span>
-                      {formatDate(request.departure_date)}
-                    </div>
-                    <div>
-                      <span className="font-medium">返回日期：</span>
-                      {formatDate(request.return_date)}
-                    </div>
-                    <div>
-                      <span className="font-medium">预算：</span>
-                      ¥{request.budget.toLocaleString()}
-                    </div>
-                    <div>
-                      <span className="font-medium">同行人数：</span>
-                      {request.travelers} 人
-                    </div>
-                  </div>
-                  {request.notes && (
+                  {isVoice ? (
                     <div className="mt-2 text-sm text-gray-600">
-                      <span className="font-medium">偏好：</span>
-                      <p className="mt-1 text-gray-500">{request.notes}</p>
+                      <span className="font-medium">语音内容：</span>
+                      <p className="mt-1 text-gray-500 overflow-hidden text-ellipsis whitespace-nowrap">
+                        {request.raw_prompt || '（未记录语音内容）'}
+                      </p>
                     </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-600">
+                        <div>
+                          <span className="font-medium">出发日期：</span>
+                          {formatDate(request.departure_date)}
+                        </div>
+                        <div>
+                          <span className="font-medium">返回日期：</span>
+                          {formatDate(request.return_date)}
+                        </div>
+                        <div>
+                          <span className="font-medium">预算：</span>
+                          {typeof request.budget === 'number' ? `¥${request.budget.toLocaleString()}` : '—'}
+                        </div>
+                        <div>
+                          <span className="font-medium">同行人数：</span>
+                          {typeof request.travelers === 'number' ? `${request.travelers} 人` : '—'}
+                        </div>
+                      </div>
+                      {request.notes && (
+                        <div className="mt-2 text-sm text-gray-600">
+                          <span className="font-medium">偏好：</span>
+                          <p className="mt-1 text-gray-500">{request.notes}</p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
                 <div className="text-xs text-gray-400 mt-2 md:mt-0">

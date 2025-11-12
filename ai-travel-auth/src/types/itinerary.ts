@@ -85,12 +85,14 @@ export interface ItineraryRequestPayload {
 export interface ItineraryRequest {
 	id: string;
 	user_id: string;
-	destination: string;
-	departure_date: string; // ISO date string
-	return_date: string; // ISO date string
-	budget: number;
-	travelers: number;
+	destination: string | null;
+	departure_date: string | null; // ISO date string
+	return_date: string | null; // ISO date string
+	budget: number | null;
+	travelers: number | null;
 	notes: string | null;
+	input_mode: 'form' | 'voice';
+	raw_prompt: string | null;
 	created_at: string; // ISO timestamp string
 	updated_at: string; // ISO timestamp string
 
@@ -103,14 +105,20 @@ export interface ItineraryRequest {
 }
 
 // API 请求/响应的类型
-export interface CreateItineraryRequestRequest {
-  destination: string;
-  departureDate: string;
-  returnDate: string;
-  budget: number;
-  travelers: number;
-  preferences?: string;
-}
+export type CreateItineraryRequestRequest =
+	| {
+			inputMode?: 'form';
+			destination: string;
+			departureDate: string;
+			returnDate: string;
+			budget: number;
+			travelers: number;
+			preferences?: string;
+	  }
+	| {
+			inputMode: 'voice';
+			voicePrompt: string;
+	  };
 
 export interface CreateItineraryRequestResponse {
   data: ItineraryRequest | null;
