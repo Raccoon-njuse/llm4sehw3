@@ -40,11 +40,41 @@ export default function ItineraryContent({ content }: ItineraryContentProps) {
 		return `${currencySymbol}${amount.toLocaleString()}`;
 	};
 
-	const amapKey = process.env.NEXT_PUBLIC_AMAP_KEY;
+	const [amapKey, setAmapKey] = useState<string | null>(null);
+	const [amapKeyStatus, setAmapKeyStatus] = useState<'loading' | 'success' | 'error'>('loading');
 	const [geoResults, setGeoResults] = useState<Record<number, GeoResult>>({});
 
 	useEffect(() => {
-		if (!amapKey) {
+		let cancelled = false;
+
+		const loadAmapKey = async () => {
+			try {
+				const res = await fetch('/api/amap-key', { cache: 'no-store' });
+				if (!res.ok) {
+					throw new Error('AMap key not configured.');
+				}
+				const data: { key?: string } = await res.json();
+				if (!cancelled) {
+					setAmapKey(data.key ?? null);
+					setAmapKeyStatus(data.key ? 'success' : 'error');
+				}
+			} catch (error) {
+				if (!cancelled) {
+					setAmapKey(null);
+					setAmapKeyStatus('error');
+				}
+			}
+		};
+
+		void loadAmapKey();
+
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	useEffect(() => {
+		if (amapKeyStatus !== 'success' || !amapKey) {
 			return;
 		}
 
@@ -153,7 +183,7 @@ export default function ItineraryContent({ content }: ItineraryContentProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [amapKey, content.days]);
+	}, [amapKeyStatus, amapKey, content.days]);
 
 	return (
 		<div className="space-y-6">
@@ -318,10 +348,13 @@ export default function ItineraryContent({ content }: ItineraryContentProps) {
 
 							{shouldShowLocationBlock && (
 								<div className="mt-4 pt-4 border-t border-dashed border-gray-200">
-									{!amapKey && (
+									{amapKeyStatus === 'error' && (
 										<div className="text-xs text-red-500 mt-2">
 											未检测到 `NEXT_PUBLIC_AMAP_KEY`，请先配置高德 Web 服务 Key。
 										</div>
+									)}
+									{amapKeyStatus === 'loading' && (
+										<div className="mt-2 text-xs text-gray-400">正在加载地图配置...</div>
 									)}
 									{(() => {
 										const geoInfo = geoResults[day.day];
